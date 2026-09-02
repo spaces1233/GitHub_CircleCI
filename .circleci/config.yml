@@ -3,25 +3,87 @@ version: 2.1
 jobs:
   build:
     docker:
-      - image: circleci/python:3.8
+      - image: cimg/python:3.8
+
     steps:
-      - checkout  # This step checks out the repository
+      - checkout
+
       - run:
           name: Install dependencies
           command: |
-            pip install pytest  # Install pytest dependency
-            pip install pytest-html  # Install pytest-html for generating HTML reports
+            pip install pytest
+            pip install pytest-html
+
       - run:
           name: Run tests and generate reports
           command: |
-            pytest test_main.py --junitxml=test-results/test-report.xml --html=report.html  # Generate both reports in one command
+            mkdir -p test-results
+            pytest test_main.py \
+              --junitxml=test-results/test-report.xml \
+              --html=report.html
+
       - store_test_results:
-          path: test-results  # Store the test results
+          path: test-results
+
       - store_artifacts:
-          path: report.html  # Store the generated HTML report
+          path: report.html
+
+  deploy:
+    docker:
+      - image: cimg/base:stable
+
+    steps:
+      - checkout
+
+      - run:
+          name: Plan a deploy
+          command: |
+            circleci run release plan deploy \
+              --environment-name="production" \
+              --component-name="GitHub_CircleCI" \
+              --target-version="${CIRCLE_SHA1}"
+
+      # Replace this with your real deployment command.
+      - run:
+          name: Deploy application
+          command: |
+            echo "Run your actual deployment command here"
+
+      - run:
+          name: Update planned deploy to SUCCESS
+          command: |
+            circleci run release update deploy --status=SUCCESS
+
+      - run:
+          name: Update planned deploy to FAILED
+          command: |
+            circleci run release update deploy --status=FAILED
+          when: on_fail
+
+  deploy-release:
+    type: release
+    plan_name: deploy
+    validation:
+      enabled: true
+      auto_rollback_on_failure: false
 
 workflows:
   version: 2
-  build:
+
+  build-and-deploy:
     jobs:
-      - build  # This defines the job to run in the workflow
+      - build
+
+      - deploy:
+          requires:
+            - build
+          filters:
+            branches:
+              only: main
+
+      - deploy-release:
+          requires:
+            - deploy
+          filters:
+            branches:
+              only: main
